@@ -1,0 +1,142 @@
+//! Typst WASM plugin: resolves a game's SAN move list to positions.
+//!
+//! This replaces the O(plies) hot path of a pure-Typst move generator (legal
+//! move generation + SAN disambiguation, run once per ply to walk a game from
+//! its start) with the same computation done natively via `shakmaty`. The
+//! plugin is deliberately narrow: it does exactly what that hot path does --
+//! given a starting FEN and an ordered list of SAN tokens, return the
+//! resulting position (as a FEN string) after each move, plus the minimal
+//! per-move metadata (capture / check / checkmate / move kind) needed to
+//! render notation and diagrams -- and nothing else. Everything else (board
+//! rendering, notation formatting, comments, NAGs, diagram placement) stays
+//! in Typst; a caller re-parses each returned FEN through its own existing
+//! FEN-to-position path, so this plugin's output shape never needs to match
+//! any particular host package's internal data structures.
+
+use serde::{Deserialize, Serialize};
+use shakmaty::fen::Fen;
+use shakmaty::san::San;
+use shakmaty::{CastlingMode, CastlingSide, Chess, EnPassantMode, Position, Role};
+use wasm_minimal_protocol::*;
+
+initiate_protocol!();
+
+/// One game's starting position + its ordered SAN move list.
+#[derive(Deserialize)]
+struct Input {
+    /// Starting position, as a FEN string (the standard starting position if
+    /// omitted -- covers the common case without every caller needing to
+    /// spell it out).
+    #[serde(default)]
+    fen: Option<String>,
+    /// SAN tokens in play order, e.g. `["e4", "e5", "Nf3", ...]`. Trailing
+    /// `+`/`#`/NAG-style annotation characters are tolerated (shakmaty's SAN
+    /// parser strips them), matching how a PGN's own movetext looks.
+    moves: Vec<String>,
+}
+
+/// One ply's result: the position after the move (or the starting position,
+/// for index 0, where `san`/`capture`/... are all absent).
+#[derive(Serialize)]
+struct Ply {
+    fen: String,
+    // `san`/`kind` are genuinely ABSENT for the starting position (index 0);
+    // `capture`/`check`/`checkmate` are always present (false rather than
+    // missing) so a consumer never needs `.at(.., default: ..)` just to read
+    // a flag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    san: Option<String>,
+    capture: bool,
+    check: bool,
+    checkmate: bool,
+    /// "normal" | "double-push" | "en-passant" | "castle-k" | "castle-q" |
+    /// "promotion" -- the same vocabulary a hand-rolled Typst engine would
+    /// use for a move dict's `kind` field, so a thin host-side wrapper can
+    /// carry it straight through unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<&'static str>,
+}
+
+fn move_kind(pos: &Chess, mv: &shakmaty::Move) -> &'static str {
+    if mv.is_en_passant() {
+        return "en-passant";
+    }
+    if mv.is_castle() {
+        return match mv.castling_side() {
+            Some(CastlingSide::KingSide) => "castle-k",
+            Some(CastlingSide::QueenSide) => "castle-q",
+            None => "normal", // unreachable: is_castle() implies a side
+        };
+    }
+    if mv.is_promotion() {
+        return "promotion";
+    }
+    if mv.role() == Role::Pawn {
+        if let (Some(from), to) = (mv.from(), mv.to()) {
+            let rank_delta = (to.rank() as i8 - from.rank() as i8).abs();
+            if rank_delta == 2 {
+                return "double-push";
+            }
+        }
+    }
+    let _ = pos; // reserved: not currently needed beyond what `mv` itself carries
+    "normal"
+}
+
+/// Resolve `input.moves` against `input.fen` (or the standard start), one
+/// shakmaty position per ply. A CBOR-encoded array of [`Ply`], index 0 being
+/// the starting position. An illegal or ambiguous SAN token is a hard error
+/// (matching the "unresolvable" semantics of any correct SAN resolver) naming
+/// the offending ply and token, not a partial/best-effort result.
+#[wasm_func]
+pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
+    let input: Input =
+        ciborium::de::from_reader(input).map_err(|e| format!("invalid input: {e}"))?;
+
+    let start_fen = input
+        .fen
+        .as_deref()
+        .unwrap_or("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    let fen: Fen = start_fen
+        .parse()
+        .map_err(|e| format!("invalid starting FEN {start_fen:?}: {e}"))?;
+    let mut pos: Chess = fen
+        .into_position(CastlingMode::Standard)
+        .map_err(|e| format!("invalid starting position {start_fen:?}: {e}"))?;
+
+    let mut out = Vec::with_capacity(input.moves.len() + 1);
+    out.push(Ply {
+        fen: Fen::from_position(&pos, EnPassantMode::Legal).to_string(),
+        san: None,
+        capture: false,
+        check: false,
+        checkmate: false,
+        kind: None,
+    });
+
+    for (ply, san_str) in input.moves.iter().enumerate() {
+        let san: San = san_str
+            .parse()
+            .map_err(|e| format!("ply {}: unparseable SAN {san_str:?}: {e}", ply + 1))?;
+        let mv = san
+            .to_move(&pos)
+            .map_err(|e| format!("ply {}: illegal/ambiguous SAN {san_str:?}: {e}", ply + 1))?;
+        let capture = mv.is_capture();
+        let kind = move_kind(&pos, &mv);
+        pos = pos
+            .play(mv)
+            .map_err(|e| format!("ply {}: move {san_str:?} rejected: {e}", ply + 1))?;
+        out.push(Ply {
+            fen: Fen::from_position(&pos, EnPassantMode::Legal).to_string(),
+            san: Some(san_str.clone()),
+            capture,
+            check: pos.is_check(),
+            checkmate: pos.is_checkmate(),
+            kind: Some(kind),
+        });
+    }
+
+    let mut buf = Vec::new();
+    ciborium::ser::into_writer(&out, &mut buf).map_err(|e| format!("CBOR encode failed: {e}"))?;
+    Ok(buf)
+}

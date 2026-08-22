@@ -1,0 +1,24 @@
+[package]
+name = "typst-shakmaty-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Typst WASM plugin: resolves a game's SAN move list to positions via shakmaty"
+license = "GPL-3.0-or-later" # shakmaty itself is GPL-3.0-or-later
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+shakmaty = "0.30"
+wasm-minimal-protocol = "0.2"
+ciborium = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+
+[profile.release]
+lto = true
+strip = true
+opt-level = "z"
+codegen-units = 1
+panic = "abort"
+
+[workspace]
