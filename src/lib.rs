@@ -125,7 +125,7 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
         kind: None,
     });
 
-    for (ply, san_str) in input.moves.iter().enumerate() {
+    for (ply, san_str) in input.moves.into_iter().enumerate() {
         let san: San = san_str
             .parse()
             .map_err(|e| format!("ply {}: unparseable SAN {san_str:?}: {e}", ply + 1))?;
@@ -150,15 +150,23 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
         })?;
         let capture = mv.is_capture();
         let kind = move_kind(&pos, &mv);
-        pos = pos
-            .play(mv)
-            .map_err(|e| format!("ply {}: move {san_str:?} rejected: {e}", ply + 1))?;
+        // `mv` was drawn from `pos.san_candidates`/`castling_moves` above, so
+        // it's already proven legal for `pos` -- skip `play`'s redundant
+        // re-generation of that same targeted move set just to re-check
+        // `is_legal` before it does exactly this.
+        pos.play_unchecked(mv);
+        // `is_checkmate` recomputes `checkers()` internally; compute it once
+        // and derive both flags from it instead of the two calls each doing
+        // their own `king_attackers` walk.
+        let checkers = pos.checkers();
+        let check = checkers.any();
+        let checkmate = check && pos.legal_moves().is_empty();
         out.push(Ply {
             fen: Fen::from_position(&pos, EnPassantMode::Always).to_string(),
-            san: Some(san_str.clone()),
+            san: Some(san_str),
             capture,
-            check: pos.is_check(),
-            checkmate: pos.is_checkmate(),
+            check,
+            checkmate,
             kind: Some(kind),
         });
     }
