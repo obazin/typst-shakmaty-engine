@@ -88,6 +88,17 @@ fn move_kind(pos: &Chess, mv: &shakmaty::Move) -> &'static str {
 /// the starting position. An illegal or ambiguous SAN token is a hard error
 /// (matching the "unresolvable" semantics of any correct SAN resolver) naming
 /// the offending ply and token, not a partial/best-effort result.
+///
+/// `EnPassantMode::Always` (not `Legal`/`PseudoLegal`): a host's own internal
+/// position representation typically records the en-passant target
+/// unconditionally after any double pawn push (its `apply`-equivalent has no
+/// reason to check capturability -- that's a query concerns of the CONSUMER,
+/// not the mover), so a caller re-parsing our FEN needs the same field
+/// present to reconstruct an equivalent value. `Legal`/`PseudoLegal` are for
+/// FEN meant to be read by other tools/humans (where an uncapturable e.p.
+/// square is noise); that's a strict-X-FEN *serialization* concern this
+/// plugin's FEN is not subject to, since it's immediately re-parsed, not
+/// displayed.
 #[wasm_func]
 pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
     let input: Input =
@@ -106,7 +117,7 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
 
     let mut out = Vec::with_capacity(input.moves.len() + 1);
     out.push(Ply {
-        fen: Fen::from_position(&pos, EnPassantMode::Legal).to_string(),
+        fen: Fen::from_position(&pos, EnPassantMode::Always).to_string(),
         san: None,
         capture: false,
         check: false,
@@ -143,7 +154,7 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
             .play(mv)
             .map_err(|e| format!("ply {}: move {san_str:?} rejected: {e}", ply + 1))?;
         out.push(Ply {
-            fen: Fen::from_position(&pos, EnPassantMode::Legal).to_string(),
+            fen: Fen::from_position(&pos, EnPassantMode::Always).to_string(),
             san: Some(san_str.clone()),
             capture,
             check: pos.is_check(),
