@@ -17,7 +17,11 @@ serde = { version = "1.0", features = ["derive"] }
 [profile.release]
 lto = true
 strip = true
-opt-level = "z"
+# Typst executes plugins under the wasmi INTERPRETER, so size-optimized code
+# ("z"/"s") runs several times slower than speed-optimized code; measured on a
+# real 20-game document: ~44ms -> ~7ms per `positions` call for ~30KB of extra
+# binary. Speed wins here.
+opt-level = 3
 codegen-units = 1
 panic = "abort"
 

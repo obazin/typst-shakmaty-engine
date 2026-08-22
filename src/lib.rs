@@ -55,6 +55,38 @@ struct Ply {
     /// carry it straight through unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
     kind: Option<&'static str>,
+    /// Origin / destination square names ("e2" / "e4"). For castling, `to` is
+    /// the KING's destination (the g/c file on its back rank), matching the
+    /// host's move-dict convention -- NOT shakmaty's `Move::Castle.to()`,
+    /// which is the rook's square.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+    /// Moving piece kind ("pawn".."king"), mover color ("white"/"black"),
+    /// captured piece kind, and promotion piece kind -- the host move-dict
+    /// vocabulary, so `_resolved-move` can be a plain field copy instead of a
+    /// pure-Typst `legal-moves()` walk per diagram.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    piece: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "capture-kind")]
+    capture_kind: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    promotion: Option<&'static str>,
+}
+
+fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::Pawn => "pawn",
+        Role::Knight => "knight",
+        Role::Bishop => "bishop",
+        Role::Rook => "rook",
+        Role::Queen => "queen",
+        Role::King => "king",
+    }
 }
 
 fn move_kind(pos: &Chess, mv: &shakmaty::Move) -> &'static str {
@@ -123,6 +155,12 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
         check: false,
         checkmate: false,
         kind: None,
+        from: None,
+        to: None,
+        piece: None,
+        color: None,
+        capture_kind: None,
+        promotion: None,
     });
 
     for (ply, san_str) in input.moves.into_iter().enumerate() {
@@ -150,6 +188,24 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
         })?;
         let capture = mv.is_capture();
         let kind = move_kind(&pos, &mv);
+        let from_sq = mv.from().map(|s| s.to_string());
+        let to_sq = Some(match mv.castling_side() {
+            // `Move::Castle.to()` is the ROOK's square; the host records the
+            // king's g/c-file destination (identical rank to its origin).
+            Some(CastlingSide::KingSide) => {
+                shakmaty::Square::from_coords(shakmaty::File::G, mv.from().unwrap().rank())
+                    .to_string()
+            }
+            Some(CastlingSide::QueenSide) => {
+                shakmaty::Square::from_coords(shakmaty::File::C, mv.from().unwrap().rank())
+                    .to_string()
+            }
+            None => mv.to().to_string(),
+        });
+        let piece = Some(role_name(mv.role()));
+        let mover = Some(if pos.turn() == Color::White { "white" } else { "black" });
+        let capture_kind = mv.capture().map(role_name);
+        let promotion = mv.promotion().map(role_name);
         // `mv` was drawn from `pos.san_candidates`/`castling_moves` above, so
         // it's already proven legal for `pos` -- skip `play`'s redundant
         // re-generation of that same targeted move set just to re-check
@@ -168,6 +224,12 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
             check,
             checkmate,
             kind: Some(kind),
+            from: from_sq,
+            to: to_sq,
+            piece,
+            color: mover,
+            capture_kind,
+            promotion,
         });
     }
 

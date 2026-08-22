@@ -30,12 +30,15 @@ One exported function, `positions`, taking and returning [CBOR](https://cbor.io/
 ```
 [
   { fen: "...", capture: false, check: false, checkmate: false },
-  { fen: "...", san: "e4", capture: false, check: false, checkmate: false, kind: "double-push" },
+  { fen: "...", san: "e4", capture: false, check: false, checkmate: false, kind: "double-push",
+    from: "e2", to: "e4", piece: "pawn", color: "white" },
   ...
 ]
 ```
 
 `kind` is one of `"normal"`, `"double-push"`, `"en-passant"`, `"castle-k"`, `"castle-q"`, `"promotion"` — the vocabulary a hand-rolled Typst move dict would already use, so a thin host-side wrapper can carry it straight through.
+
+Each moved ply also carries the fully resolved move in that same host vocabulary — `from`/`to` square names, `piece` (the moving kind, `"pawn"`..`"king"`), `color` (`"white"`/`"black"`), and, when applicable, `capture-kind` (the captured piece's kind) and `promotion` (the promoted-to kind). For castling, `to` is the **king's** destination (the g/c file on its back rank) — the shape a hand-rolled move dict records — not shakmaty's internal rook square. This lets a host answer "what were this move's squares/pieces?" (move badges, last-move highlights) by a field read instead of re-running an interpreted legal-move generator per diagram.
 
 An illegal or ambiguous SAN token is a hard error (`Result::Err`, surfaced by Typst as a compile error naming the offending ply and token) — matching the semantics of any correct SAN resolver, not a partial/best-effort result.
 
