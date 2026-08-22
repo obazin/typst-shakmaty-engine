@@ -15,8 +15,8 @@
 
 use serde::{Deserialize, Serialize};
 use shakmaty::fen::Fen;
-use shakmaty::san::San;
-use shakmaty::{CastlingMode, CastlingSide, Chess, EnPassantMode, Position, Role};
+use shakmaty::san::{San, SanError};
+use shakmaty::{CastlingMode, CastlingSide, Chess, Color, EnPassantMode, Position, Role};
 use wasm_minimal_protocol::*;
 
 initiate_protocol!();
@@ -118,9 +118,25 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
         let san: San = san_str
             .parse()
             .map_err(|e| format!("ply {}: unparseable SAN {san_str:?}: {e}", ply + 1))?;
-        let mv = san
-            .to_move(&pos)
-            .map_err(|e| format!("ply {}: illegal/ambiguous SAN {san_str:?}: {e}", ply + 1))?;
+        let color = if pos.turn() == Color::White {
+            "white"
+        } else {
+            "black"
+        };
+        let mv = san.to_move(&pos).map_err(|e| {
+            // Wording matched to a hand-rolled Typst SAN resolver's own two
+            // failure messages (same phrasing a caller/test may already
+            // check for), not shakmaty's own `Display` text.
+            let msg = match e {
+                SanError::IllegalSan => {
+                    format!("illegal or unresolvable move \"{san_str}\" for {color}")
+                }
+                SanError::AmbiguousSan => {
+                    format!("ambiguous move \"{san_str}\" for {color}: matches more than one legal move")
+                }
+            };
+            format!("ply {}: {msg}", ply + 1)
+        })?;
         let capture = mv.is_capture();
         let kind = move_kind(&pos, &mv);
         pos = pos
