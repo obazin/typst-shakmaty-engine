@@ -42,6 +42,8 @@ Each moved ply also carries the fully resolved move in that same host vocabulary
 
 An illegal or ambiguous SAN token is a hard error (`Result::Err`, surfaced by Typst as a compile error naming the offending ply and token) — matching the semantics of any correct SAN resolver, not a partial/best-effort result.
 
+PGN's null-move token (`"--"`, or `"Z0"`) — the editorial convention some annotated game collections use to attach a comment to a ply without an actual move being played — is accepted: it swaps the side to move and clears en-passant rights, with no board change, and no move fields (`kind`/`from`/`to`/`piece`/`color`/`capture-kind`/`promotion`) on its `Ply`. Like a real null move, it's a hard error while the side to move is in check (there being no board change to avert the check with).
+
 See `examples/basic.typ` for a complete, minimal usage example.
 
 ## Building

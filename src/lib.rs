@@ -172,6 +172,37 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
         } else {
             "black"
         };
+        // PGN's null-move convention ("--", or "Z0" in NULL-move-aware
+        // exporters) -- editorial books (e.g. annotated game collections)
+        // use it to attach a comment to a ply without an actual move being
+        // played. No piece moves; only the side to move and en-passant
+        // rights change, which is exactly `swap_turn`'s "playing a null
+        // move" (shakmaty's own phrase for it). Illegal while in check, same
+        // as a real null move in any chess engine (there is no board change
+        // to avert the check with).
+        if san == San::Null {
+            pos = pos.swap_turn().map_err(|_| {
+                format!("ply {}: null move \"{san_str}\" is illegal for {color} (king is in check)", ply + 1)
+            })?;
+            let checkers = pos.checkers();
+            let check = checkers.any();
+            let checkmate = check && pos.legal_moves().is_empty();
+            out.push(Ply {
+                fen: Fen::from_position(&pos, EnPassantMode::Always).to_string(),
+                san: Some(san_str),
+                capture: false,
+                check,
+                checkmate,
+                kind: None,
+                from: None,
+                to: None,
+                piece: None,
+                color: None,
+                capture_kind: None,
+                promotion: None,
+            });
+            continue;
+        }
         let mv = san.to_move(&pos).map_err(|e| {
             // Wording matched to a hand-rolled Typst SAN resolver's own two
             // failure messages (same phrasing a caller/test may already
