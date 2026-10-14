@@ -182,7 +182,10 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
         // to avert the check with).
         if san == San::Null {
             pos = pos.swap_turn().map_err(|_| {
-                format!("ply {}: null move \"{san_str}\" is illegal for {color} (king is in check)", ply + 1)
+                format!(
+                    "ply {}: null move \"{san_str}\" is illegal for {color} (king is in check)",
+                    ply + 1
+                )
             })?;
             let checkers = pos.checkers();
             let check = checkers.any();
@@ -234,7 +237,11 @@ pub fn positions(input: &[u8]) -> Result<Vec<u8>, String> {
             None => mv.to().to_string(),
         });
         let piece = Some(role_name(mv.role()));
-        let mover = Some(if pos.turn() == Color::White { "white" } else { "black" });
+        let mover = Some(if pos.turn() == Color::White {
+            "white"
+        } else {
+            "black"
+        });
         let capture_kind = mv.capture().map(role_name);
         let promotion = mv.promotion().map(role_name);
         // `mv` was drawn from `pos.san_candidates`/`castling_moves` above, so
