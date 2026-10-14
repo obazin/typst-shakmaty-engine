@@ -40,6 +40,30 @@
           lib.toolchain
           wasmStd.rust-std
         ];
+
+        # The plugin itself. It imports its I/O functions from the Typst host,
+        # so it only links for wasm32-unknown-unknown: a host cdylib build
+        # fails with undefined wasm_minimal_protocol_* symbols. The crate has
+        # no tests, and its host test harness could not link either.
+        plugin = lib.mkRustPackage {
+          src = ./.;
+          inherit toolchain;
+          buildPhase = ''
+            runHook preBuild
+            cargo build --release --frozen --target wasm32-unknown-unknown
+            runHook postBuild
+          '';
+          doCheck = false;
+          # cargo already strips (profile.release.strip); the host strip
+          # does not understand wasm.
+          dontStrip = true;
+          installPhase = ''
+            runHook preInstall
+            install -Dm444 target/wasm32-unknown-unknown/release/typst_shakmaty_engine.wasm \
+              $out/lib/typst_shakmaty_engine.wasm
+            runHook postInstall
+          '';
+        };
       in
       {
         devShells.default = lib.mkRustShell {
@@ -49,6 +73,18 @@
             echo "wasm32-unknown-unknown target ready — cargo build --release --target wasm32-unknown-unknown"
           '';
         };
+
+        packages.default = plugin;
+
+        # build (the wasm plugin), fmt and clippy (on the host), all under the
+        # pinned toolchain.
+        checks = lib.mkChecks {
+          src = ./.;
+          inherit toolchain;
+          package = plugin;
+        };
+
+        formatter = lib.pkgs.nixfmt;
       }
     );
 }

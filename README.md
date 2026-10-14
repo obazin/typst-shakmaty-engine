@@ -57,6 +57,8 @@ cargo build --release --target wasm32-unknown-unknown
 
 The plugin is `target/wasm32-unknown-unknown/release/typst_shakmaty_engine.wasm`.
 
+Without a dev shell, `nix build` produces the same plugin at `result/lib/typst_shakmaty_engine.wasm`, and `nix flake check` builds it and runs `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` under the pinned toolchain.
+
 ## Scope / what this is not
 
 This is the engine building block only — verified standalone against real game data, not yet wired into any host package. Integrating it into `staunton` (replacing `engine.typ`'s `is-square-attacked`/`legal-moves`/`san-to-move`/`_mainline-positions` with calls into this plugin, behind the same public API) is a separate, larger undertaking against that package's own source, not done here.
